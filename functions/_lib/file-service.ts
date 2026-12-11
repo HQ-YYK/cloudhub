@@ -157,7 +157,7 @@ export async function transitionFileStorage(
 
 async function deleteFileCore(
   fileRepository: FileRepository,
-  createBlobStore: () => BlobStore,
+  createBlobStore: (accountId: number) => BlobStore,
   userId: string,
   fileId: string,
   now: string,
@@ -168,7 +168,7 @@ async function deleteFileCore(
   }
   if (record.storage_status === 'deleting') throw new FileServiceError('conflict')
   if (record.object_key === null) throw new FileServiceError('delete_failed')
-  const blobStore = createBlobStore()
+  const blobStore = createBlobStore(record.storage_account_id ?? 1)
 
   try {
     assertFileStorageTransition(record.storage_status, 'deleting')
@@ -229,7 +229,7 @@ const FOLDER_DELETE_LIMIT = 5000
 export async function deleteItem(
   authRepository: AuthRepository,
   fileRepository: FileRepository & FolderDeleteRepository,
-  createBlobStore: () => BlobStore,
+  createBlobStore: (accountId: number) => BlobStore,
   request: Request,
   fileId: string,
   now = new Date().toISOString(),

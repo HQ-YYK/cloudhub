@@ -1,15 +1,4 @@
-function base64UrlEncode(bytes: Uint8Array) {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-function base64UrlDecode(value: string) {
-  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
-  const binary = atob(padded)
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}
+import { base64UrlDecode, base64UrlEncode } from './encoding.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()

@@ -198,7 +198,7 @@ function authenticatedCreateDb() {
   return {
     prepare: (sql: string) => ({
       bind: () => ({
-        first: async () => (sql.includes('FROM sessions') ? sessionUser : sql.includes('FROM files') ? created : null),
+        first: async () => (sql.includes('FROM sessions') ? sessionUser : (sql.includes('FROM files') || sql.includes('INTO files')) ? created : null),
         all: async () => ({ results: [] }),
         run: async () => ({ success: true }),
       }),

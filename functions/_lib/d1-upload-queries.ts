@@ -63,7 +63,7 @@ export function createD1UploadQueries(db: D1Database): D1UploadQueries {
     },
 
     async updateCompletedFile(ownerId, fileId, objectKey, md5, updatedAt) {
-      const result = await db.prepare(`
+      const completed = await db.prepare(`
         UPDATE files
         SET object_key = ?, md5 = ?, storage_status = 'ready', updated_at = ?
         WHERE id = ?
@@ -71,39 +71,22 @@ export function createD1UploadQueries(db: D1Database): D1UploadQueries {
           AND kind = 'file'
           AND storage_status = 'pending'
           AND deleted_at IS NULL
-      `).bind(objectKey, md5, updatedAt, fileId, ownerId).run()
-      if (result.meta.changes === 0) return null
-      if (result.meta.changes !== 1) throw new Error('unexpected_file_complete_count')
-
-      const completed = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(fileId, ownerId).first<FileRecord>()
-      if (!completed || completed.storage_status !== 'ready') throw new Error('completed_file_not_found')
-      return completed
+        RETURNING ${FILE_RECORD_COLUMNS}
+      `).bind(objectKey, md5, updatedAt, fileId, ownerId).first<FileRecord>()
+      return completed ?? null
     },
 
     async markFileFailed(ownerId, fileId, updatedAt) {
-      const result = await db.prepare(`
+      const failed = await db.prepare(`
         UPDATE files
         SET storage_status = 'failed', updated_at = ?
         WHERE id = ?
           AND owner_id = ?
           AND kind = 'file'
           AND deleted_at IS NULL
-      `).bind(updatedAt, fileId, ownerId).run()
-      if (result.meta.changes === 0) return null
-
-      const failed = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(fileId, ownerId).first<FileRecord>()
-      if (!failed || failed.storage_status !== 'failed') throw new Error('failed_file_not_found')
-      return failed
+        RETURNING ${FILE_RECORD_COLUMNS}
+      `).bind(updatedAt, fileId, ownerId).first<FileRecord>()
+      return failed ?? null
     },
   }
 }

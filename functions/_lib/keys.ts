@@ -1,31 +1,9 @@
 import type { D1Database } from '@cloudflare/workers-types'
+import { base64UrlEncode, tryBase64UrlDecode as base64UrlDecode } from './encoding.ts'
 
 export const KDF_ITERATIONS = 600000
 
 const encoder = new TextEncoder()
-
-function base64UrlEncode(bytes: Uint8Array) {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-function isBase64Url(value: string) {
-  return /^[A-Za-z0-9_-]+$/u.test(value)
-}
-
-function base64UrlDecode(value: string): Uint8Array | null {
-  if (!isBase64Url(value)) return null
-  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
-  let binary: string
-  try {
-    binary = atob(padded)
-  } catch {
-    return null
-  }
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}
 
 function decodesToLength(value: unknown, length: number): value is string {
   if (typeof value !== 'string') return false

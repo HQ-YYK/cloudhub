@@ -1,5 +1,5 @@
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
 import { AuthRequestError, type AuthUser } from './auth.ts'
+import { requestJson } from './client.ts'
 
 export type Passkey = {
   id: string
@@ -47,34 +47,13 @@ export type PasskeyLoginBody = {
   userHandle: string
 }
 
-async function requestPasskey<T = unknown>(path: string, init?: RequestInit): Promise<T | undefined> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new AuthRequestError(0, 'network_error')
-  }
-
-  if (response.status === 204) return undefined
-
-  let payload: T & { error?: string }
-  try {
-    payload = await response.json() as T & { error?: string }
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new AuthRequestError(response.status, code)
-  }
-  if (!response.ok) throw new AuthRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestPasskey = <T = unknown>(path: string, init?: RequestInit): Promise<T | undefined> =>
+  requestJson<T & { error?: string }, AuthRequestError>(
+    path,
+    (s, c) => new AuthRequestError(s, c),
+    init,
+    { allowNoContent: true },
+  )
 
 function credentialPath(id: string): string {
   return `/api/auth/passkey/${encodeURIComponent(id)}`
