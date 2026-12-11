@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { toDataURL } from 'qrcode'
 import { AuthRequestError, disableTotp, enableTotp, setupTotp } from '../api/auth'
 import { useAuth } from '../auth/useAuth'
 import { credentialFor } from '../auth/credential'
@@ -63,6 +62,7 @@ export default function TotpSettings() {
     setBusy('setup')
     try {
       const result = await setupTotp()
+      const { toDataURL } = await import('qrcode')
       const qrDataUrl = await toDataURL(result.otpauthUrl)
       setSetup({ secret: result.secret, qrDataUrl, otpauthUrl: result.otpauthUrl })
       setSetupCode('')

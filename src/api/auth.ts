@@ -1,4 +1,4 @@
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
+import { requestJson } from './client.ts'
 
 export type AuthUser = {
   id: string
@@ -63,32 +63,8 @@ export class AuthRequestError extends Error {
   }
 }
 
-async function requestAuth<T extends { error?: string } = AuthResponse>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new AuthRequestError(0, 'network_error')
-  }
-
-  let payload: T
-  try {
-    payload = await response.json() as T
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new AuthRequestError(response.status, code)
-  }
-  if (!response.ok) throw new AuthRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestAuth = <T extends { error?: string } = AuthResponse>(path: string, init?: RequestInit) =>
+  requestJson<T, AuthRequestError>(path, (s, c) => new AuthRequestError(s, c), init)
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
   try {

@@ -1,4 +1,5 @@
 import type { AuthRepository, LoginAttempt, NewSession } from './auth-repository.ts'
+import { base64UrlDecode as base64UrlToBytes, base64UrlEncode as bytesToBase64Url } from './encoding.ts'
 
 export const PASSWORD_ITERATIONS = 100000
 export const MAX_PBKDF2_ITERATIONS = 100000
@@ -18,19 +19,6 @@ export interface PublicUser {
 }
 
 const encoder = new TextEncoder()
-
-function bytesToBase64Url(bytes: Uint8Array) {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-function base64UrlToBytes(value: string) {
-  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
-  const binary = atob(padded)
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}
 
 export function constantTimeEqual(left: Uint8Array, right: Uint8Array) {
   if (left.length !== right.length) return false
@@ -109,7 +97,12 @@ export function clearSessionCookie() {
   return sessionCookie('', 0)
 }
 
-export async function getAuthenticatedUser(repository: AuthRepository, request: Request, now = new Date()) {
+export async function getAuthenticatedUser(
+  repository: AuthRepository,
+  request: Request,
+  now = new Date(),
+  waitUntil?: (promise: Promise<unknown>) => void,
+) {
   const token = getSessionToken(request)
   if (!token) return null
 
@@ -120,7 +113,9 @@ export async function getAuthenticatedUser(repository: AuthRepository, request: 
 
   const lastSeenAt = row.last_seen_at == null ? 0 : new Date(row.last_seen_at).getTime()
   if (!Number.isFinite(lastSeenAt) || lastSeenAt < now.getTime() - SESSION_TOUCH_INTERVAL_MS) {
-    await repository.touchSession(row.session_id, now.toISOString())
+    const touchPromise = repository.touchSession(row.session_id, now.toISOString())
+    if (waitUntil) waitUntil(touchPromise)
+    else await touchPromise
   }
 
   return {

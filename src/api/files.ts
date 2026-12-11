@@ -1,4 +1,4 @@
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
+import { requestJson } from './client.ts'
 
 export type DriveItem = {
   id: string
@@ -32,32 +32,8 @@ export class FilesRequestError extends Error {
   }
 }
 
-async function requestFiles(path: string, init?: RequestInit): Promise<FilesResponse> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new FilesRequestError(0, 'network_error')
-  }
-
-  let payload: FilesResponse
-  try {
-    payload = await response.json() as FilesResponse
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new FilesRequestError(response.status, code)
-  }
-  if (!response.ok) throw new FilesRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestFiles = (path: string, init?: RequestInit) =>
+  requestJson<FilesResponse, FilesRequestError>(path, (s, c) => new FilesRequestError(s, c), init)
 
 export async function listFiles(parentId: string | null): Promise<DriveItem[]> {
   const path = parentId

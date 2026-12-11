@@ -42,12 +42,15 @@ export function createMeHandler(
     try {
       const timer = createServerTiming()
       const authRepository = dependencies.createAuthRepository(context.env)
-      const user = await getAuthenticatedUser(authRepository, context.request)
+      const waitUntil = typeof context.waitUntil === 'function' ? (p: Promise<unknown>) => context.waitUntil(p) : undefined
+      const user = await getAuthenticatedUser(authRepository, context.request, new Date(), waitUntil)
       timer.mark('auth')
       if (!user) return jsonResponse({ error: 'unauthorized' }, 401)
 
-      const totpUser = await dependencies.createTotpRepository(context.env).findTotpUser(user.id)
-      const passkeyCount = await dependencies.createPasskeyRepository(context.env).countPasskeys(user.id)
+      const [totpUser, passkeyCount] = await Promise.all([
+        dependencies.createTotpRepository(context.env).findTotpUser(user.id),
+        dependencies.createPasskeyRepository(context.env).countPasskeys(user.id),
+      ])
       timer.mark('db')
       return jsonResponse({ user: {
         id: user.id,

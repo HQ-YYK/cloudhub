@@ -1,4 +1,4 @@
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
+import { requestJson } from './client.ts'
 
 export type ShareView = {
   id: string
@@ -51,32 +51,8 @@ export class SharesRequestError extends Error {
   }
 }
 
-async function requestShares(path: string, init?: RequestInit): Promise<ShareResponse> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new SharesRequestError(0, 'network_error')
-  }
-
-  let payload: ShareResponse
-  try {
-    payload = await response.json() as ShareResponse
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new SharesRequestError(response.status, code)
-  }
-  if (!response.ok) throw new SharesRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestShares = (path: string, init?: RequestInit) =>
+  requestJson<ShareResponse, SharesRequestError>(path, (s, c) => new SharesRequestError(s, c), init)
 
 export async function createShare(fileId: string, expiresInDays: 1 | 7 | 30 | null): Promise<ShareView> {
   const payload = await requestShares(`/api/files/${encodeURIComponent(fileId)}/shares`, {

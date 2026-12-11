@@ -1,5 +1,5 @@
+import { requestJson } from './client.ts'
 import { FilesRequestError, type DriveItem } from './files.ts'
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
 
 export type TrashItem = DriveItem & {
   deleted_at: string
@@ -16,32 +16,8 @@ type TrashResponse = {
   error?: string
 }
 
-async function requestTrash(path: string, init?: RequestInit): Promise<TrashResponse> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new FilesRequestError(0, 'network_error')
-  }
-
-  let payload: TrashResponse
-  try {
-    payload = await response.json() as TrashResponse
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new FilesRequestError(response.status, code)
-  }
-  if (!response.ok) throw new FilesRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestTrash = (path: string, init?: RequestInit) =>
+  requestJson<TrashResponse, FilesRequestError>(path, (s, c) => new FilesRequestError(s, c), init)
 
 export async function listTrash(): Promise<TrashItem[]> {
   const payload = await requestTrash('/api/trash')

@@ -29,15 +29,26 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
     },
 
     async listVisibleChildren(ownerId, parentId) {
-      return db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE owner_id = ?
-          AND parent_id IS ?
-          AND deleted_at IS NULL
-          AND (kind = 'directory' OR storage_status = 'ready')
-        ORDER BY id ASC
-      `).bind(ownerId, parentId).all<FileRecord>().then((result) => result.results)
+      const statement = parentId === null
+        ? db.prepare(`
+          SELECT ${FILE_RECORD_COLUMNS}
+          FROM files
+          WHERE owner_id = ?
+            AND parent_id IS NULL
+            AND deleted_at IS NULL
+            AND (kind = 'directory' OR storage_status = 'ready')
+          ORDER BY id ASC
+        `).bind(ownerId)
+        : db.prepare(`
+          SELECT ${FILE_RECORD_COLUMNS}
+          FROM files
+          WHERE owner_id = ?
+            AND parent_id = ?
+            AND deleted_at IS NULL
+            AND (kind = 'directory' OR storage_status = 'ready')
+          ORDER BY id ASC
+        `).bind(ownerId, parentId)
+      return statement.all<FileRecord>().then((result) => result.results)
     },
 
     async findDirectory(ownerId, id) {
@@ -53,13 +64,15 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
     },
 
     async createDirectory(input: NewDirectory) {
+      let created: FileRecord | null
       try {
-        await db.prepare(`
+        created = await db.prepare(`
           INSERT INTO files (
             id, owner_id, parent_id, kind, name, name_key, object_key,
             size_bytes, mime_type, created_at, updated_at, deleted_at, storage_status,
             enc, wrapped_key
           ) VALUES (?, ?, ?, 'directory', ?, ?, NULL, NULL, NULL, ?, ?, NULL, 'ready', ?, NULL)
+          RETURNING ${FILE_RECORD_COLUMNS}
         `).bind(
           input.id,
           input.ownerId,
@@ -69,19 +82,12 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
           input.createdAt,
           input.updatedAt,
           input.enc,
-        ).run()
+        ).first<FileRecord>()
       } catch (error) {
         if (isIdConflict(error)) throw new FileRepositoryIdConflictError()
         if (isActiveNameConflict(error)) throw new FileRepositoryConflictError()
         throw error
       }
-
-      const created = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(input.id, input.ownerId).first<FileRecord>()
       if (!created) throw new Error('created_file_not_found')
       return created
     },
@@ -99,13 +105,15 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
     },
 
     async createPendingFile(input: NewPendingFile) {
+      let created: FileRecord | null
       try {
-        await db.prepare(`
+        created = await db.prepare(`
           INSERT INTO files (
             id, owner_id, parent_id, kind, name, name_key, object_key,
             size_bytes, mime_type, created_at, updated_at, deleted_at, storage_status,
             storage_account_id, enc, wrapped_key
           ) VALUES (?, ?, ?, 'file', ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?)
+          RETURNING ${FILE_RECORD_COLUMNS}
         `).bind(
           input.id,
           input.ownerId,
@@ -120,25 +128,18 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
           input.storageAccountId,
           input.enc,
           input.wrappedKey,
-        ).run()
+        ).first<FileRecord>()
       } catch (error) {
         if (isIdConflict(error)) throw new FileRepositoryIdConflictError()
         if (isActiveNameConflict(error)) throw new FileRepositoryConflictError()
         throw error
       }
-
-      const created = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(input.id, input.ownerId).first<FileRecord>()
       if (!created) throw new Error('created_file_not_found')
       return created
     },
 
     async updateFileStorageStatus(ownerId, id, from, to, updatedAt) {
-      const result = await db.prepare(`
+      const updated = await db.prepare(`
         UPDATE files
         SET storage_status = ?, updated_at = ?
         WHERE id = ?
@@ -146,22 +147,13 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
           AND kind = 'file'
           AND storage_status = ?
           AND deleted_at IS NULL
-      `).bind(to, updatedAt, id, ownerId, from).run()
-      if (result.meta.changes === 0) return null
-      if (result.meta.changes !== 1) throw new Error('unexpected_file_storage_update_count')
-
-      const updated = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(id, ownerId).first<FileRecord>()
-      if (!updated || updated.storage_status !== to) throw new Error('updated_file_not_found')
-      return updated
+        RETURNING ${FILE_RECORD_COLUMNS}
+      `).bind(to, updatedAt, id, ownerId, from).first<FileRecord>()
+      return updated ?? null
     },
 
     async softDeleteFile(ownerId, id, deletedAt, updatedAt) {
-      const result = await db.prepare(`
+      const deleted = await db.prepare(`
         UPDATE files
         SET deleted_at = ?, updated_at = ?
         WHERE id = ?
@@ -169,18 +161,9 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
           AND kind = 'file'
           AND storage_status = 'deleting'
           AND deleted_at IS NULL
-      `).bind(deletedAt, updatedAt, id, ownerId).run()
-      if (result.meta.changes === 0) return null
-      if (result.meta.changes !== 1) throw new Error('unexpected_file_soft_delete_count')
-
-      const deleted = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(id, ownerId).first<FileRecord>()
-      if (!deleted || deleted.deleted_at !== deletedAt) throw new Error('deleted_file_not_found')
-      return deleted
+        RETURNING ${FILE_RECORD_COLUMNS}
+      `).bind(deletedAt, updatedAt, id, ownerId).first<FileRecord>()
+      return deleted ?? null
     },
 
     async findItem(ownerId, id) {
@@ -218,30 +201,21 @@ export function createD1FileRepository(db: D1Database): FileRepository & UploadR
     },
 
     async updateNameAndParent(ownerId, id, name, nameKey, parentId, enc, wrappedKey, updatedAt) {
-      let result
+      let updated: FileRecord | null
       try {
-        result = await db.prepare(`
+        updated = await db.prepare(`
           UPDATE files
           SET name = ?, name_key = ?, parent_id = ?, enc = ?, wrapped_key = ?, updated_at = ?
           WHERE id = ?
             AND owner_id = ?
             AND deleted_at IS NULL
-        `).bind(name, nameKey, parentId, enc, wrappedKey, updatedAt, id, ownerId).run()
+          RETURNING ${FILE_RECORD_COLUMNS}
+        `).bind(name, nameKey, parentId, enc, wrappedKey, updatedAt, id, ownerId).first<FileRecord>()
       } catch (error) {
         if (isActiveNameConflict(error)) throw new FileRepositoryConflictError()
         throw error
       }
-      if (result.meta.changes === 0) return null
-      if (result.meta.changes !== 1) throw new Error('unexpected_file_move_update_count')
-
-      const updated = await db.prepare(`
-        SELECT ${FILE_RECORD_COLUMNS}
-        FROM files
-        WHERE id = ? AND owner_id = ?
-        LIMIT 1
-      `).bind(id, ownerId).first<FileRecord>()
-      if (!updated || updated.deleted_at !== null) throw new Error('updated_file_not_found')
-      return updated
+      return updated ?? null
     },
 
     async findUserFolder(userId) {

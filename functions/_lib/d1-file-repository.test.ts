@@ -11,6 +11,9 @@ function databaseWithInsertError(message: string) {
         run: async () => {
           throw new Error(message)
         },
+        first: async () => {
+          throw new Error(message)
+        },
       }),
     }),
   } as unknown as D1Database
@@ -56,7 +59,17 @@ function databaseWithAtomicStorageUpdate() {
           if (changed) status = String(to)
           return { success: true, meta: { changes: changed ? 1 : 0 } }
         },
-        first: async () => ({ ...record, storage_status: status }),
+        first: async () => {
+          if (query.trimStart().startsWith('UPDATE')) {
+            const [to, , id, ownerId, from] = parameters
+            const changed = id === record.id
+              && ownerId === record.owner_id
+              && from === status
+            if (!changed) return null
+            status = String(to)
+          }
+          return { ...record, storage_status: status }
+        },
       }),
     }),
   } as unknown as D1Database

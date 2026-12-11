@@ -268,8 +268,9 @@ async function fetchChunkSegments(
   onBytes: (bytes: number) => void,
   options: SegmentOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const totalSize = end - start
+  const buffer = new Uint8Array(totalSize)
   const segments = cipherSegments(start, end, options.segmentSize)
-  const results = new Array<Uint8Array<ArrayBuffer>>(segments.length)
   let nextIndex = 0
 
   const worker = async (): Promise<void> => {
@@ -279,7 +280,7 @@ async function fetchChunkSegments(
       nextIndex += 1
       if (index >= segments.length) return
       const segment = segments[index]
-      results[index] = await fetchSegmentWithRetry(
+      const segmentBytes = await fetchSegmentWithRetry(
         fetchRange,
         segment.start,
         segment.end,
@@ -289,13 +290,14 @@ async function fetchChunkSegments(
         options.idleTimeoutMs,
         options.retryDelays,
       )
+      buffer.set(segmentBytes, segment.start - start)
     }
   }
 
   const workerCount = Math.min(options.maxConcurrent, segments.length)
   await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
-  return concatBytes(results)
+  return buffer
 }
 
 async function fetchAndDecryptChunk(
@@ -370,10 +372,12 @@ export async function streamDecryptedChunks(options: {
   const plainSize = plainSizeFromCipher(cipherSize)
   const speedMeter = new SpeedMeter()
   let cipherReceived = 0
+  let lastProgressAt = 0
 
-  const onBytes = (bytes: number) => {
-    cipherReceived += bytes
-    speedMeter.add(cipherReceived)
+  const emitProgress = (force = false) => {
+    const now = Date.now()
+    if (!force && lastProgressAt !== 0 && now - lastProgressAt < 100) return
+    lastProgressAt = now
     const receivedBytes = Math.max(0, Math.min(plainSize, cipherReceived))
     onProgress({
       receivedBytes,
@@ -381,6 +385,12 @@ export async function streamDecryptedChunks(options: {
       speedBytesPerSecond: speedMeter.speed(),
       etaSeconds: speedMeter.eta(plainSize, receivedBytes),
     })
+  }
+
+  const onBytes = (bytes: number) => {
+    cipherReceived += bytes
+    speedMeter.add(cipherReceived)
+    emitProgress(cipherReceived >= plainSize)
   }
 
   const segmentOptions: SegmentOptions = {

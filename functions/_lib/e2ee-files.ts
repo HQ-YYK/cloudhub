@@ -2,23 +2,12 @@
 // The server never encrypts or decrypts; it only checks that the fields the
 // browser sends are base64url with the expected decoded byte lengths.
 
+import { tryBase64UrlDecode as base64UrlDecode } from './encoding.ts'
+
 export const CIPHER_CHUNK_SIZE = 32 * 1024 * 1024
 export const PLAIN_CHUNK_SIZE = CIPHER_CHUNK_SIZE - 28
 
 const E2EE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
-
-function base64UrlDecode(value: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]+$/u.test(value)) return null
-  const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
-  let binary: string
-  try {
-    binary = atob(padded)
-  } catch {
-    return null
-  }
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
-}
 
 export function isValidE2eeId(value: unknown): value is string {
   return typeof value === 'string' && E2EE_ID_PATTERN.test(value)

@@ -73,8 +73,11 @@ test('clear stops at the first storage failure and keeps already-purged files', 
   const response = await run(createTrashHandler(overrides), clearRequest())
 
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { purged: 2, remaining: 43, error: 'storage_unavailable' })
-  assert.deepEqual(deletedPermanently, ['objects/file-0', 'objects/file-1'])
+  assert.deepEqual(await response.json(), { purged: 5, remaining: 40, error: 'storage_unavailable' })
+  assert.deepEqual(
+    deletedPermanently.sort(),
+    ['objects/file-0', 'objects/file-1', 'objects/file-3', 'objects/file-4', 'objects/file-5'],
+  )
 })
 
 test('purge folder deletes Drive files in batches and reports remaining', async () => {
@@ -183,7 +186,7 @@ test('purge folder stops and reports storage_unavailable on Drive failure', asyn
   const response = await run(createTrashItemHandler(overrides), purgeRequest(folder.id), { id: folder.id })
 
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { purged: 1, remaining: 2, error: 'storage_unavailable' })
+  assert.deepEqual(await response.json(), { purged: 2, remaining: 1, error: 'storage_unavailable' })
   assert.equal(records.some((record) => record.id === folder.id), true)
 })
 

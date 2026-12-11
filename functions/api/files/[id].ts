@@ -1,5 +1,4 @@
 import type { PagesFunction } from '@cloudflare/workers-types'
-import { getAuthenticatedUser } from '../../_lib/auth.ts'
 import type { AuthRepository } from '../../_lib/auth-repository.ts'
 import { BlobStoreError, type BlobStore } from '../../_lib/blob-store.ts'
 import type { AuthEnv } from '../../_lib/cloudflare-env.ts'
@@ -103,15 +102,10 @@ export function createDeleteHandler(
     try {
       const authRepository = dependencies.createAuthRepository(context.env)
       const fileRepository = dependencies.createFileRepository(context.env)
-      const user = await getAuthenticatedUser(authRepository, context.request)
-      const accountId = user
-        ? (await fileRepository.findFile(user.id, rawId as string))?.storage_account_id ?? 1
-        : 1
-
       const result = await deleteItem(
         authRepository,
         fileRepository,
-        () => dependencies.createBlobStore(context.env, accountId),
+        (accountId) => dependencies.createBlobStore(context.env, accountId),
         context.request,
         rawId as string,
       )

@@ -1,4 +1,4 @@
-import { classifyPlatformResponse } from '../utils/service-limits.ts'
+import { requestJson } from './client.ts'
 
 export type AdminUser = {
   id: string
@@ -45,32 +45,8 @@ export class AdminRequestError extends Error {
   }
 }
 
-async function requestAdmin(path: string, init?: RequestInit): Promise<AdminResponse> {
-  let response: Response
-  try {
-    response = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-        ...init?.headers,
-      },
-    })
-  } catch {
-    throw new AdminRequestError(0, 'network_error')
-  }
-
-  let payload: AdminResponse
-  try {
-    payload = await response.json() as AdminResponse
-  } catch {
-    const code = classifyPlatformResponse(response.status, response.headers.get('Content-Type')) ?? 'invalid_response'
-    throw new AdminRequestError(response.status, code)
-  }
-  if (!response.ok) throw new AdminRequestError(response.status, payload.error ?? 'request_failed')
-  return payload
-}
+const requestAdmin = (path: string, init?: RequestInit) =>
+  requestJson<AdminResponse, AdminRequestError>(path, (s, c) => new AdminRequestError(s, c), init)
 
 export async function listUsers(): Promise<AdminUser[]> {
   const payload = await requestAdmin('/api/admin/users')

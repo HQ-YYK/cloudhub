@@ -1,17 +1,19 @@
 import { useRef, useState } from 'react'
 import type { ShareView } from '../api/shares'
 
+const shareExpiryFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 function formatShareExpiry(expiresAt: string | null): string {
   if (!expiresAt) return '永久有效'
   const date = new Date(expiresAt)
   if (Number.isNaN(date.getTime())) return '有效期未知'
-  return `有效期至 ${new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date)}`
+  return `有效期至 ${shareExpiryFormatter.format(date)}`
 }
 
 function shareStatus(share: ShareView): { label: string; className: string } {
