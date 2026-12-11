@@ -44,7 +44,7 @@ export async function selectStorageAccount(
   const refreshCandidates = stale.slice(0, MAX_QUOTA_REFRESHES)
   const refreshed = new Map<number, { quotaTotal: number | null; quotaUsed: number | null; checkedAt: string }>()
 
-  for (const account of refreshCandidates) {
+  await Promise.all(refreshCandidates.map(async (account) => {
     try {
       const quota = await refreshStorageQuota(env, repository, account.id, fetchImpl)
       const checkedAt = now().toISOString()
@@ -53,7 +53,7 @@ export async function selectStorageAccount(
     } catch {
       // Keep the old values; never-checked accounts that fail are skipped below.
     }
-  }
+  }))
 
   let best: { account: StorageAccount; available: number } | null = null
   let largestAvailable = 0

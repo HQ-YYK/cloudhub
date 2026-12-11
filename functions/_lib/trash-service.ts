@@ -194,6 +194,40 @@ export function createTrashService(deps: TrashServiceDeps) {
     return restoreFileItem(user, fileId, item)
   }
 
+  const PURGE_CONCURRENCY = 6
+
+  async function purgeRecords(
+    userId: string,
+    records: ReadonlyArray<{ id: string; object_key: string | null; storage_account_id: number | null }>,
+  ) {
+    let purged = 0
+    let error: TrashErrorCode | undefined
+    for (let i = 0; i < records.length && !error; i += PURGE_CONCURRENCY) {
+      const slice = records.slice(i, i + PURGE_CONCURRENCY)
+      const results = await Promise.all(slice.map(async (record) => {
+        if (record.object_key !== null) {
+          try {
+            await deps.driveClient.deletePermanently(record.object_key, record.storage_account_id ?? 1)
+          } catch (cause) {
+            if (!(cause instanceof BlobStoreError && cause.code === 'not_found')) {
+              return { ok: false as const, error: storageError(cause).code }
+            }
+          }
+        }
+        await markPurged(userId, record.id)
+        return { ok: true as const }
+      }))
+      for (const result of results) {
+        if (result.ok) {
+          purged += 1
+        } else if (!error) {
+          error = result.error
+        }
+      }
+    }
+    return { purged, error }
+  }
+
   async function purgeFolder(user: AuthenticatedUser, item: TrashItem) {
     const batch = await deps.trashRepository.listBatchObjectKeys(
       user.id,
@@ -201,27 +235,7 @@ export function createTrashService(deps: TrashServiceDeps) {
       TRASH_CLEAR_BATCH_SIZE,
     )
 
-    let purged = 0
-    let error: TrashErrorCode | undefined
-    for (const record of batch) {
-      if (record.object_key === null) {
-        await markPurged(user.id, record.id)
-        purged += 1
-        continue
-      }
-      try {
-        await deps.driveClient.deletePermanently(record.object_key, record.storage_account_id ?? 1)
-      } catch (cause) {
-        if (cause instanceof BlobStoreError && cause.code === 'not_found') {
-          // The Drive object is already gone; delete the row below.
-        } else {
-          error = storageError(cause).code
-          break
-        }
-      }
-      await markPurged(user.id, record.id)
-      purged += 1
-    }
+    const { purged, error } = await purgeRecords(user.id, batch)
 
     const remaining = await deps.trashRepository.countBatchFiles(user.id, item.deleted_at)
     if (remaining === 0) {
@@ -269,27 +283,7 @@ export function createTrashService(deps: TrashServiceDeps) {
       TRASH_CLEAR_BATCH_SIZE,
     )
 
-    let purged = 0
-    let error: TrashErrorCode | undefined
-    for (const record of batch) {
-      if (record.object_key === null) {
-        await markPurged(user.id, record.id)
-        purged += 1
-        continue
-      }
-      try {
-        await deps.driveClient.deletePermanently(record.object_key, record.storage_account_id ?? 1)
-      } catch (cause) {
-        if (cause instanceof BlobStoreError && cause.code === 'not_found') {
-          // The Drive object is already gone; delete the row below.
-        } else {
-          error = storageError(cause).code
-          break
-        }
-      }
-      await markPurged(user.id, record.id)
-      purged += 1
-    }
+    const { purged, error } = await purgeRecords(user.id, batch)
 
     await deps.trashRepository.purgeEmptyTrashFolders(user.id, cutoff)
     const remaining = await deps.trashRepository.countTrash(user.id, cutoff)

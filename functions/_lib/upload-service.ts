@@ -359,7 +359,8 @@ export function createUploadService(deps: UploadServiceDeps) {
       if (!driveId || !Number.isSafeInteger(driveSize) || driveSize !== total) {
         if (driveId) {
           try {
-            await deps.driveClient.trash(driveId)
+            const record = await deps.fileRepository.findFile(user.id, fileId)
+            await deps.driveClient.trash(driveId, record?.storage_account_id ?? 1)
           } catch {
             // Best-effort cleanup of the oversized Drive object.
           }

@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import CloudDrive from './CloudDrive'
-import TrashBin from './TrashBin'
-import MyShares from './MyShares'
-import ChangePassword from './ChangePassword'
-import DeviceTrust from './DeviceTrust'
-import RegenerateRecoveryCode from './RegenerateRecoveryCode'
-import TotpSettings from './TotpSettings'
-import PasskeySettings from './PasskeySettings'
-import AdminUsers from './AdminUsers'
-import AdminStorage from './AdminStorage'
+
+const TrashBin = lazy(() => import('./TrashBin'))
+const MyShares = lazy(() => import('./MyShares'))
+const ChangePassword = lazy(() => import('./ChangePassword'))
+const DeviceTrust = lazy(() => import('./DeviceTrust'))
+const RegenerateRecoveryCode = lazy(() => import('./RegenerateRecoveryCode'))
+const TotpSettings = lazy(() => import('./TotpSettings'))
+const PasskeySettings = lazy(() => import('./PasskeySettings'))
+const AdminUsers = lazy(() => import('./AdminUsers'))
+const AdminStorage = lazy(() => import('./AdminStorage'))
 
 type Module = {
   id: string
@@ -119,19 +120,21 @@ export default function Workspace() {
         </header>
         {logoutError && <p className="workspace-alert" role="alert">{logoutError}</p>}
         {activeModule === 'drive' && <CloudDrive />}
-        {activeModule === 'trash' && <TrashBin />}
-        {activeModule === 'shares' && <MyShares />}
-        {activeModule === 'account' && (
-          <div className="account-settings">
-            <DeviceTrust />
-            <ChangePassword />
-            <RegenerateRecoveryCode />
-            <TotpSettings />
-            <PasskeySettings />
-          </div>
-        )}
-        {activeModule === 'admin' && user?.role === 'admin' && <AdminUsers />}
-        {activeModule === 'admin-storage' && user?.role === 'admin' && <AdminStorage />}
+        <Suspense fallback={<p className="drive-status">正在加载模块…</p>}>
+          {activeModule === 'trash' && <TrashBin />}
+          {activeModule === 'shares' && <MyShares />}
+          {activeModule === 'account' && (
+            <div className="account-settings">
+              <DeviceTrust />
+              <ChangePassword />
+              <RegenerateRecoveryCode />
+              <TotpSettings />
+              <PasskeySettings />
+            </div>
+          )}
+          {activeModule === 'admin' && user?.role === 'admin' && <AdminUsers />}
+          {activeModule === 'admin-storage' && user?.role === 'admin' && <AdminStorage />}
+        </Suspense>
       </main>
     </div>
   )

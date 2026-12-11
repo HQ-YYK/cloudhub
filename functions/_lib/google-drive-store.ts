@@ -48,7 +48,6 @@ export class GoogleDriveStore implements BlobStore {
   }
 
   async get(id: string, range?: { start: number; end: number }): Promise<BlobObject> {
-    const head = await this.head(id)
     const response = range
       ? await this.client.authorizedFetch(
         `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`,
@@ -63,14 +62,37 @@ export class GoogleDriveStore implements BlobStore {
     if (range && response.status !== 206) await this.mapResponseError(response)
     if (!response.ok) await this.mapResponseError(response)
     if (!response.body) throw new BlobStoreError('unavailable', 'google_drive_missing_body')
+
+    const contentType = response.headers.get('Content-Type')
+    const etag = response.headers.get('ETag') ?? ''
+    if (range) {
+      const contentRangeHeader = response.headers.get('Content-Range') ?? ''
+      const totalMatch = /\/(\d+)$/.exec(contentRangeHeader)
+      const total = totalMatch ? Number(totalMatch[1]) : range.end + 1
+      return {
+        objectKey: id,
+        body: response.body,
+        sizeBytes: range.end - range.start + 1,
+        metadata: {},
+        contentType,
+        etag,
+        range: { start: range.start, end: range.end, total },
+      }
+    }
+
+    const lengthHeader = response.headers.get('Content-Length')
+    let sizeBytes = lengthHeader !== null ? Number(lengthHeader) : Number.NaN
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
+      const head = await this.head(id)
+      sizeBytes = head.sizeBytes
+    }
     return {
       objectKey: id,
       body: response.body,
-      sizeBytes: range ? range.end - range.start + 1 : head.sizeBytes,
+      sizeBytes,
       metadata: {},
-      contentType: head.contentType,
-      etag: head.etag,
-      ...(range ? { range: { start: range.start, end: range.end, total: head.sizeBytes } } : {}),
+      contentType,
+      etag,
     }
   }
 

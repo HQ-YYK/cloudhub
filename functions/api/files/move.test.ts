@@ -282,23 +282,22 @@ test('rejects renaming a legacy unencrypted file with legacy_file', async () => 
   assert.deepEqual(updateCalls, [])
 })
 
-test('moves a file between folders and back to the root', async () => {
+test('moves a file between folders and back to the root in D1 without touching Drive', async () => {
   const target = folderRecord({ id: targetFolderId, name: 'Target', name_key: 'target', drive_folder_id: 'target-folder' })
   const { handler, files, updateCalls, parentQueries } = buildHandler({
-    files: [fileRecord({ parent_id: folderId }), target],
+    files: [fileRecord({ parent_id: folderId, storage_account_id: 2 }), target],
   })
 
   const response = await run(handler, patchRequest(fileId, { parentId: targetFolderId }), env())
   assert.equal(response.status, 200)
-  assert.deepEqual(updateCalls, [{ id: 'drive-file-1', patch: { addParents: 'target-folder', removeParents: 'old-parent' } }])
-  assert.deepEqual(parentQueries, ['drive-file-1'])
+  assert.deepEqual(updateCalls, [])
+  assert.deepEqual(parentQueries, [])
   assert.equal(files[0].parent_id, targetFolderId)
 
-  updateCalls.length = 0
-  parentQueries.length = 0
   const rootResponse = await run(handler, patchRequest(fileId, { parentId: null }), env())
   assert.equal(rootResponse.status, 200)
-  assert.deepEqual(updateCalls, [{ id: 'drive-file-1', patch: { addParents: 'user-folder', removeParents: 'old-parent' } }])
+  assert.deepEqual(updateCalls, [])
+  assert.deepEqual(parentQueries, [])
   assert.equal(files[0].parent_id, null)
 })
 
@@ -315,15 +314,12 @@ test('renames a folder in D1 only, regardless of its Drive folder', async () => 
   assert.deepEqual(withDrive.updateCalls, [])
 })
 
-test('renames and moves in a single Drive PATCH that only moves', async () => {
+test('renames and moves in D1 without touching Drive', async () => {
   const target = folderRecord({ id: targetFolderId, name: 'Target', name_key: 'target', drive_folder_id: 'target-folder' })
   const { handler, files, updateCalls } = buildHandler({ files: [fileRecord(), target] })
   const response = await run(handler, patchRequest(fileId, { encName: ENC_NAME, nameKey: NAME_KEY, parentId: targetFolderId }), env())
   assert.equal(response.status, 200)
-  assert.deepEqual(updateCalls, [{
-    id: 'drive-file-1',
-    patch: { addParents: 'target-folder', removeParents: 'old-parent' },
-  }])
+  assert.deepEqual(updateCalls, [])
   assert.equal(files[0].name, ENC_NAME)
   assert.equal(files[0].parent_id, targetFolderId)
 })
@@ -346,16 +342,13 @@ test('rejects a name conflict before touching Drive', async () => {
   assert.deepEqual(updateCalls, [])
 })
 
-test('rolls back the Drive move when the D1 update hits the unique index', async () => {
+test('returns conflict when the D1 update hits the unique index without touching Drive', async () => {
   const target = folderRecord({ id: targetFolderId, name: 'Target', name_key: 'target', drive_folder_id: 'target-folder' })
   const { handler, files, updateCalls } = buildHandler({ files: [fileRecord(), target], conflictOnUpdate: true })
   const response = await run(handler, patchRequest(fileId, { parentId: targetFolderId }), env())
   assert.equal(response.status, 409)
   assert.deepEqual(await response.json(), { error: 'conflict' })
-  assert.deepEqual(updateCalls, [
-    { id: 'drive-file-1', patch: { addParents: 'target-folder', removeParents: 'old-parent' } },
-    { id: 'drive-file-1', patch: { addParents: 'old-parent', removeParents: 'target-folder' } },
-  ])
+  assert.deepEqual(updateCalls, [])
   assert.equal(files[0].parent_id, null)
 })
 

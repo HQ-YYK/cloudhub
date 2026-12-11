@@ -30,16 +30,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getCurrentUser()
       .then(async (currentUser) => {
         if (!active) return
-        setUser(currentUser)
-        setStatus(currentUser ? 'authenticated' : 'anonymous')
         if (!currentUser) {
+          setUser(null)
+          setStatus('anonymous')
           void clearDeviceKeys().catch(() => {})
           return
         }
+        let mk: Uint8Array<ArrayBuffer> | null = null
         if (currentUser.keysReady && !currentUser.mustChangePassword) {
-          const mk = await loadDeviceMk(currentUser.id).catch(() => null)
-          if (active && mk) setMasterKeyState(mk)
+          mk = await loadDeviceMk(currentUser.id).catch(() => null)
         }
+        if (!active) return
+        if (mk) setMasterKeyState(mk)
+        setUser(currentUser)
+        setStatus('authenticated')
       })
       .catch(() => {
         if (!active) return

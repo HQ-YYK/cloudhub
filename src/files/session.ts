@@ -13,23 +13,40 @@ import { sanitizeDisplayName } from './names.ts'
 let activeMk: Uint8Array<ArrayBuffer> | null = null
 let folderKey: CryptoKey | null = null
 let nameIndexKey: CryptoKey | null = null
+let derivingMk: Uint8Array<ArrayBuffer> | null = null
+let derivingPromise: Promise<void> | null = null
 const fileKeyCache = new Map<string, Uint8Array<ArrayBuffer>>()
+const zhCollator = new Intl.Collator('zh-CN')
 
 export const DECRYPT_FAILED_NAME = '无法解密的项目'
 
 export async function ensureDerivedKeys(mk: Uint8Array<ArrayBuffer>): Promise<void> {
-  if (activeMk !== mk || !folderKey || !nameIndexKey) {
-    folderKey = await deriveFolderKey(mk)
-    nameIndexKey = await deriveNameIndexKey(mk)
+  if (activeMk === mk && folderKey && nameIndexKey) return
+  if (derivingMk === mk && derivingPromise) return derivingPromise
+  derivingMk = mk
+  const promise = (async () => {
+    const [nextFolderKey, nextNameIndexKey] = await Promise.all([
+      deriveFolderKey(mk),
+      deriveNameIndexKey(mk),
+    ])
+    if (derivingMk !== mk) return
+    folderKey = nextFolderKey
+    nameIndexKey = nextNameIndexKey
     activeMk = mk
     fileKeyCache.clear()
-  }
+  })().finally(() => {
+    if (derivingPromise === promise) derivingPromise = null
+  })
+  derivingPromise = promise
+  return promise
 }
 
 export function clearDerivedKeys(): void {
   activeMk = null
   folderKey = null
   nameIndexKey = null
+  derivingMk = null
+  derivingPromise = null
   fileKeyCache.clear()
 }
 
@@ -95,7 +112,7 @@ export async function resolveDriveItems(mk: Uint8Array<ArrayBuffer>, items: Driv
   }))
   resolved.sort((a, b) => {
     if (a.item.kind !== b.item.kind) return a.item.kind === 'directory' ? -1 : 1
-    return a.name.localeCompare(b.name, 'zh-CN')
+    return zhCollator.compare(a.name, b.name)
   })
   return resolved
 }

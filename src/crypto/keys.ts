@@ -1,7 +1,13 @@
 import { base64UrlDecode, base64UrlEncode, CryptoError, utf8Encode } from './encoding.ts'
 
+const aesKeyCache = new WeakMap<Uint8Array<ArrayBuffer>, Promise<CryptoKey>>()
+
 export async function importAesGcmKey(bytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  const cached = aesKeyCache.get(bytes)
+  if (cached) return cached
+  const pending = crypto.subtle.importKey('raw', bytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  aesKeyCache.set(bytes, pending)
+  return pending
 }
 
 async function hkdfDerive(inputKeyMaterial: Uint8Array<ArrayBuffer>, info: string, length: number): Promise<Uint8Array<ArrayBuffer>> {
@@ -68,9 +74,9 @@ export async function aesGcmDecrypt(
   if (sealed.length < 28) throw new CryptoError('decrypt_failed')
   try {
     const plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: sealed.slice(0, 12), additionalData: utf8Encode(aad), tagLength: 128 },
+      { name: 'AES-GCM', iv: sealed.subarray(0, 12), additionalData: utf8Encode(aad), tagLength: 128 },
       key,
-      sealed.slice(12),
+      sealed.subarray(12),
     )
     return new Uint8Array(plaintext)
   } catch {

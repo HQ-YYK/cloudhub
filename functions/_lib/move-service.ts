@@ -1,11 +1,9 @@
 import { getAuthenticatedUser } from './auth.ts'
 import type { AuthRepository } from './auth-repository.ts'
-import { BlobStoreError } from './blob-store.ts'
-import { ensureDriveFolder, type DriveFolderClient } from './drive-folders.ts'
+import type { DriveFolderClient } from './drive-folders.ts'
 import { isValidEncName, isValidNameKey } from './e2ee-files.ts'
 import {
   FileRepositoryConflictError,
-  type FileRecord,
   type MoveRepository,
   type TrashRepository,
   type UploadRepository,
@@ -58,87 +56,8 @@ export interface MoveServiceDeps {
   now?: () => Date
 }
 
-interface DriveChange {
-  driveId: string
-  parentChanged: boolean
-  newParentDriveId: string | null
-  oldParentDriveId: string | null
-}
-
-function mapDriveError(error: unknown): MoveServiceError {
-  if (error instanceof BlobStoreError && error.message === 'storage_not_connected') {
-    return new MoveServiceError('storage_not_connected', { cause: error })
-  }
-  return new MoveServiceError('storage_unavailable', { cause: error })
-}
-
 export function createMoveService(deps: MoveServiceDeps) {
   const now = deps.now ?? (() => new Date())
-
-  async function driveChange(
-    ownerId: string,
-    record: FileRecord,
-    parentId: string | null,
-    parentChanged: boolean,
-  ): Promise<DriveChange | null> {
-    let driveId: string | null
-    if (record.kind === 'directory') {
-      driveId = record.drive_folder_id ?? null
-    } else {
-      driveId = record.object_key ?? null
-    }
-    if (!driveId) {
-      if (record.kind === 'directory') return null
-      throw new MoveServiceError('storage_unavailable')
-    }
-    if (!parentChanged) return null
-
-    const change: DriveChange = {
-      driveId,
-      parentChanged,
-      newParentDriveId: null,
-      oldParentDriveId: null,
-    }
-    change.newParentDriveId = await ensureDriveFolder(
-      deps.driveClient,
-      deps.storageRepository,
-      deps.fileRepository,
-      ownerId,
-      parentId,
-    )
-    const parents = await deps.driveClient.getParents(driveId)
-    change.oldParentDriveId = parents[0] ?? null
-    await deps.driveClient.updateFile(driveId, {
-      ...(change.newParentDriveId ? { addParents: change.newParentDriveId } : {}),
-      ...(change.oldParentDriveId ? { removeParents: change.oldParentDriveId } : {}),
-    })
-    return change
-  }
-
-  async function applyDriveChange(
-    ownerId: string,
-    record: FileRecord,
-    parentId: string | null,
-    parentChanged: boolean,
-  ): Promise<DriveChange | null> {
-    try {
-      return await driveChange(ownerId, record, parentId, parentChanged)
-    } catch (error) {
-      throw mapDriveError(error)
-    }
-  }
-
-  async function rollbackDrive(change: DriveChange | null) {
-    if (!change) return
-    try {
-      await deps.driveClient.updateFile(change.driveId, {
-        ...(change.oldParentDriveId ? { addParents: change.oldParentDriveId } : {}),
-        ...(change.newParentDriveId ? { removeParents: change.newParentDriveId } : {}),
-      })
-    } catch {
-      // Best-effort rollback; the D1 error we return matters more.
-    }
-  }
 
   async function patch(request: Request, fileId: string, body: MovePatch) {
     const user = await getAuthenticatedUser(deps.authRepository, request)
@@ -212,8 +131,6 @@ export function createMoveService(deps: MoveServiceDeps) {
       if (conflict) throw new MoveServiceError('conflict')
     }
 
-    const change = await applyDriveChange(user.id, record, parentId, parentChanged)
-
     const updatedAt = now().toISOString()
     try {
       const updated = await deps.fileRepository.updateNameAndParent(
@@ -230,7 +147,6 @@ export function createMoveService(deps: MoveServiceDeps) {
       return publicFileRecord(updated)
     } catch (error) {
       if (error instanceof MoveServiceError) throw error
-      await rollbackDrive(change)
       if (error instanceof FileRepositoryConflictError) {
         throw new MoveServiceError('conflict', { cause: error })
       }
